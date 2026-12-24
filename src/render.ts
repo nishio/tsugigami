@@ -24,6 +24,23 @@ export interface Ink { pts: ArrayLike<number>; width: number; color: string }
 
 // ---- ストロークの描き方(タイルとライブ描画で共用) ----
 
+/** 折り返しの 2 次曲線を割る数 */
+const SHARP_STEPS = 8;
+
+/**
+ * a から制御点 c を通って b への 2 次曲線を足す。向きが 90° より大きく変わる所は、短い折れ線に割る。
+ * 行って戻る線では 2 次曲線の途中に尖りができ、CoreGraphics(Mac と iPad の Safari が使う描画)が
+ * そこの線の太さや丸い端を描き落とす(issue #4「描き初めが欠ける」)。折れ線の角は丸い継ぎ目で描かれる。
+ */
+function curveTo(p: Path2D | CanvasRenderingContext2D, ax: number, ay: number, cx: number, cy: number, bx: number, by: number): void {
+  if ((cx - ax) * (bx - cx) + (cy - ay) * (by - cy) >= 0) { p.quadraticCurveTo(cx, cy, bx, by); return; }
+  for (let h = 1; h < SHARP_STEPS; h++) {
+    const t = h / SHARP_STEPS, u = 1 - t;
+    p.lineTo(u * u * ax + 2 * u * t * cx + t * t * bx, u * u * ay + 2 * u * t * cy + t * t * by);
+  }
+  p.lineTo(bx, by);
+}
+
 /**
  * 書いているペンの、最後の中点までのパス。追加された点だけを曲線へ変換する。
  * 描くときはキャンバスを消して、このパス全体を 1 回 stroke する。
@@ -41,7 +58,7 @@ export class LivePenPath {
     for (let i = Math.max(1, this.count); i < n; i++) {
       const j = i * 3, mx = (P[j - 3] + P[j]) / 2, my = (P[j - 2] + P[j + 1]) / 2;
       if (i === 1) this.path.lineTo(mx, my);
-      else this.path.quadraticCurveTo(P[j - 3], P[j - 2], mx, my);
+      else curveTo(this.path, (P[j - 6] + P[j - 3]) / 2, (P[j - 5] + P[j - 2]) / 2, P[j - 3], P[j - 2], mx, my);
     }
     this.count = n;
     return this.path;
@@ -72,7 +89,7 @@ export function drawPenTail(ctx: CanvasRenderingContext2D, s: Ink, pred?: number
   for (let i = from; i < n; i++) {
     const k = i * 3, mx = (P[k - 3] + P[k]) / 2, my = (P[k - 2] + P[k + 1]) / 2;
     if (i === 1) ctx.lineTo(mx, my);
-    else ctx.quadraticCurveTo(P[k - 3], P[k - 2], mx, my);
+    else curveTo(ctx, (P[k - 6] + P[k - 3]) / 2, (P[k - 5] + P[k - 2]) / 2, P[k - 3], P[k - 2], mx, my);
   }
   ctx.lineTo(P[j], P[j + 1]);
   if (pred) for (const q of pred) ctx.lineTo(q[0], q[1]);
