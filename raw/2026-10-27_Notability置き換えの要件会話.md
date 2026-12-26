@@ -1,6 +1,6 @@
 # Notability 置き換えの要件会話(2026-10-27)
 
-Claude Code(kozaneba-dev-ai リポジトリでのセッション)での nishio の発言を、そのまま写したもの。`>` の行が nishio の発言、`(…)` は直前の Claude 側の問いの要約。
+Claude Code(Kozaneba の開発記録（非公開）のリポジトリでのセッション)での nishio の発言を、そのまま写したもの。`>` の行が nishio の発言、`(…)` は直前の Claude 側の問いの要約。
 
 ## きっかけ
 

@@ -21,7 +21,7 @@ nishio:「さきにここに書いたものが消えないと信じられるこ�
 ## 決めたこと
 
 - 書いたものを **GitHub の非公開 repo へ自動で commit する**。nishio が 3 つの候補から選んだ(GitHub / Firebase / 手動の書き出しを強める)。
-  - repo は `nishio/tsugigami-notes`(非公開、2026-10-27 作成)。
+  - repo は nishio のアカウントに作った非公開 repo(2026-10-27 作成)。
   - iPad では fine-grained token(その repo だけ、Contents の Read and write だけ)を設定画面に貼る。
   - トークンは iPad の IndexedDB にだけ置く。
 - **いつ送るか**
@@ -60,7 +60,7 @@ nishio:「さきにここに書いたものが消えないと信じられるこ�
   - 先頭が進んでいたらやり直す。
   - 空の端末に戻せる。
   - 単体テスト 8 件、e2e 4 件。
-- **本物の GitHub(`nishio/tsugigami-notes`)で確かめたこと**
+- **本物の GitHub(バックアップ用の非公開 repo)で確かめたこと**
   - Chromium と WebKit の両方で、ブラウザから直接書き込めた(CORS)。
   - 空の repo から始められた。
   - 別の端末(空の保存領域)へ読み込めた。

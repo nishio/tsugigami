@@ -1,6 +1,6 @@
 # 2026-10-27 Kozaneba 作り直しでの tsugigami
 
-Kozaneba の設計 wiki(`~/kozaneba-dev-ai/`)での会話。nishio の発言をそのまま残す(編集しない)。
+Kozaneba の設計 wiki(Kozaneba の開発記録（非公開）)での会話。nishio の発言をそのまま残す(編集しない)。
 
 ## 問い(nishio)
 

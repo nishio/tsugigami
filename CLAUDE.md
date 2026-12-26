@@ -99,4 +99,4 @@ nishio のフィードバック(実機の感想、要望、不満)や外部資�
 
 ## 関連
 
-- Kozaneba の設計知識は別リポジトリ `~/kozaneba-dev-ai/`(Kozaneba の LLM Wiki)にある。tsugigami の知見のうち Kozaneba の設計に効くもの(1 次元と 2 次元の整理軸など)は `wiki/themes/` に書き、必要なら向こうの wiki にも反映を提案する。
+- Kozaneba の設計知識は別リポジトリ「Kozaneba の開発記録（非公開）」(Kozaneba の LLM Wiki)にある。tsugigami の知見のうち Kozaneba の設計に効くもの(1 次元と 2 次元の整理軸など)は `wiki/themes/` に書き、必要なら向こうの wiki にも反映を提案する。

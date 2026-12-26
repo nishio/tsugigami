@@ -12,7 +12,7 @@ sources:
 
 # Kozaneba との関係
 
-tsugigami は Kozaneba(nishio の「かんがえをまとめるデジタル文房具」)とは別のものとして始めた。nishio 自身「関連するようで少し関連の遠い話」と言っている。Kozaneba の設計知識は別リポジトリ `~/kozaneba-dev-ai/` の LLM Wiki にある。
+tsugigami は Kozaneba(nishio の「かんがえをまとめるデジタル文房具」)とは別のものとして始めた。nishio 自身「関連するようで少し関連の遠い話」と言っている。Kozaneba の設計知識は別リポジトリの LLM Wiki(Kozaneba の開発記録（非公開）)にある。
 
 ## 対になっている論点
 
@@ -73,7 +73,7 @@ nishio が「Kozanebaとの連携について考えたいね」と言った([raw
 
 ### Kozaneba を作り直す場合の位置づけ(2026-10-27)
 
-Kozaneba の wiki で「互換性を全部捨てて作り直すなら」を考えた([raw](../../raw/2026-10-27_Kozaneba作り直しでのtsugigami.md))。考察の本体は Kozaneba wiki の [互換性を捨てた作り直し](../../../kozaneba-dev-ai/wiki/themes/互換性を捨てた作り直し.md)。
+Kozaneba の wiki で「互換性を全部捨てて作り直すなら」を考えた([raw](../../raw/2026-10-27_Kozaneba作り直しでのtsugigami.md))。考察の本体は Kozaneba の開発記録（非公開）の「互換性を捨てた作り直し」。
 
 ### nishio が決めたこと
 
@@ -93,7 +93,7 @@ Kozaneba の wiki で「互換性を全部捨てて作り直すなら」を考�
 
 ### 手書きを Source にするときの形【推測】
 
-- **こざねは、tsugigami-notes の版を固定して手書きを指す。** 例: `{repo: nishio/tsugigami-notes, commit, note id, 線の id の並び(または範囲)}`。
+- **こざねは、バックアップ用の非公開 repo の版を固定して手書きを指す。** 例: `{repo: バックアップ用の非公開 repo, commit, note id, 線の id の並び(または範囲)}`。
   - 線は書いた後に変わらず、id を持つ([model.ts](../../src/model.ts) の `Stroke.id`、[実測](../findings/GitHubへのバックアップの実測.md))。
   - そのため、範囲より線の id で指す方が丈夫そう。消しゴムで消しても、commit を固定していれば元の線は読める。
 - **画像の置き場所が要らなくなる。** 作り直す Kozaneba が、同じ fine-grained token(2 つの repo に効かせる)で `notes/<id>/p0001.json` を読み、該当する線を直接描けばよい。PNG にして外部ホストに上げる必要がない。
@@ -107,7 +107,7 @@ Kozaneba の wiki で「互換性を全部捨てて作り直すなら」を考�
 
 ### まだ決めていないこと
 
-- Kozaneba のデータを tsugigami-notes と同じ repo に置くか、別の repo にするか。
+- Kozaneba のデータを、ノートのバックアップと同じ非公開 repo に置くか、別の repo にするか。
 - 今すぐやることではない、という nishio の判断(上の節)は変わっていない。作り直しに進むかどうか自体も未定。
 
 ## 最初に聞いたこと
@@ -120,9 +120,9 @@ Kozaneba の wiki で「互換性を全部捨てて作り直すなら」を考�
 ## Sources
 
 - [raw/2026-10-27_Kozaneba作り直しでのtsugigami.md](../../raw/2026-10-27_Kozaneba作り直しでのtsugigami.md)
-- Kozaneba wiki の [互換性を捨てた作り直し](../../../kozaneba-dev-ai/wiki/themes/互換性を捨てた作り直し.md)
+- Kozaneba の開発記録（非公開）の「互換性を捨てた作り直し」
 
 - [raw/2026-10-27_Notability置き換えの要件会話.md](../../raw/2026-10-27_Notability置き換えの要件会話.md)
 - [raw/2026-10-27_実機での最初の感想とissue1.md](../../raw/2026-10-27_実機での最初の感想とissue1.md)
 - [raw/2026-10-27_消えないと信じられること.md](../../raw/2026-10-27_消えないと信じられること.md)
-- Kozaneba の設計 wiki `~/kozaneba-dev-ai/wiki/`(`concepts/時間的スキーム.md`、`concepts/源の長文.md`、`concepts/一次元化.md`)と、コード `~/kozaneba-dev-ai/work/kozaneba/`
+- Kozaneba の開発記録（非公開）の設計 wiki(「時間的スキーム」「源の長文」「一次元化」のページ)と、Kozaneba のコード

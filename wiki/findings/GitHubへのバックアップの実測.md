@@ -13,7 +13,7 @@ sources:
 
 ## 本物の GitHub に対して(2026-10-27)
 
-`e2e/github-real.spec.ts` を `GH_REAL_REPO=nishio/tsugigami-notes GH_REAL_TOKEN=$(gh auth token)` で流した。Chromium・WebKit とも通った。
+`e2e/github-real.spec.ts` を `GH_REAL_REPO` にバックアップ用の非公開 repo、`GH_REAL_TOKEN=$(gh auth token)` を渡して流した。Chromium・WebKit とも通った。
 
 - **ブラウザから直接呼べる。** api.github.com は CORS に対応していて、`Authorization: Bearer` 付きの要求が通る。
 - **空の repo では git data API が 409 を返す。** そのため、まず contents API(`PUT /contents/README.md`)で最初の commit を作る。
