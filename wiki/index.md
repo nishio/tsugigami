@@ -78,7 +78,7 @@ LLM が書いて育てる開発 wiki。運用ルールは [CLAUDE.md](../CLAUDE.
 
 - [実機でしか分からないこと](themes/実機でしか分からないこと.md) — nishio に確かめてほしい項目と状態
 - [Kozaneba との関係](themes/Kozanebaとの関係.md) — 1 次元と 2 次元、対になる論点。連携の形の下調べと質問。Kozaneba を作り直すなら、手書きは Source になり、保存は tsugigami と同じ GitHub repo の形に(2026-10-27)
-- [VR 空間での tsugigami](themes/VR空間でのtsugigami.md) — 考察。書くのは iPad のまま、VR は過去の紙を広げて見る場所に。Quest 2 で動く付箋の試作を土台に、読むだけで試す案(2026-12-28)
+- [VR 空間での tsugigami](themes/VR空間でのtsugigami.md) — 考察。書くのは iPad のまま、VR は過去の紙を広げて見る場所に。読むだけの試作を作り、エミュレータでは動いた。Quest 2 の実機は未確認(2026-12-29)
 
 ## raw/
 
@@ -108,3 +108,4 @@ LLM が書いて育てる開発 wiki。運用ルールは [CLAUDE.md](../CLAUDE.
 - [2026-11-14 図解ではガタガタが気になる](../raw/2026-11-14_図解ではガタガタが気になる.md)
 - [2026-10-30 lab: Pencil でゆっくり引いた横線](../raw/2026-10-30_lab_aa-live-vs-tile.md)(2026-11-10 に lab-results から写した)
 - [2026-12-28 VR 空間でやることを考える](../raw/2026-12-28_VR空間でやることを考える.md)
+- [2026-12-28 ノートを並べる VR 試作の依頼](../raw/2026-12-28_ノートを並べるVR試作の依頼.md)
