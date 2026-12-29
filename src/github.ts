@@ -20,7 +20,10 @@ export interface GitHubConfig {
 /** 読み出し元(Store と同じ形) */
 export interface NoteSource {
   listNotes(): Promise<Note[]>;
-  strokesOf(noteId: string): Promise<Stroke[]>;
+  /** ノートと線を、同じ時点の内容で */
+  snapshot(id: string): Promise<{ note: Note; strokes: Stroke[] } | undefined>;
+  /** ノートの更新時刻だけを進める */
+  touch(id: string): Promise<void>;
 }
 
 export interface BackupResult {
@@ -87,13 +90,21 @@ export function pageFiles(note: Note, strokes: Stroke[]): Map<string, string> {
 }
 
 /**
- * ページのファイルの中身と sha の覚え書き。ストロークは書いた後に変わらない(変形や色替えは別の id になる)ので、
- * 載っている線の id の並びが同じなら中身も同じ。長いノートで、書いていないページを毎回作り直さないため。
+ * ページのファイルの中身と sha の覚え書き。長いノートで、書いていないページを毎回作り直さないため。
+ * 変形や色替えをした線は id がそのままなので、id の並びだけでは「変わっていない」と言えない。線の中身の印も見る。
  */
 const pageCache = new Map<string, { key: string; text: string; sha: string }>();
 
+/** 線の中身の印(FNV-1a)。点・色・太さ・描く順のどれかが変われば変わる */
+function inkMark(s: Stroke): string {
+  let h = 0x811c9dc5;
+  const bits = new Uint32Array(s.pts.buffer, s.pts.byteOffset, s.pts.length);
+  for (let i = 0; i < bits.length; i++) h = Math.imul(h ^ bits[i], 0x01000193);
+  return `${s.id} ${s.kind} ${s.color} ${s.width} ${s.z} ${s.pts.length} ${s.b.join(' ')} ${h >>> 0}`;
+}
+
 async function cachedPage(path: string, list: Stroke[]): Promise<{ text: string; sha: string }> {
-  const key = list.map(s => s.id).join(','), hit = pageCache.get(path);
+  const key = list.map(inkMark).join(','), hit = pageCache.get(path);
   if (hit?.key === key) return hit;
   const text = pageText(list), v = { key, text, sha: await gitBlobSha(text) };
   pageCache.set(path, v);
@@ -203,11 +214,12 @@ export class GitHubBackup {
   /**
    * 手元のノートを repo に書き込む。
    * prev は前回の state(変わっていないノートはストロークを読まずに飛ばす)。removed は手元で完全に削除したノートの id。
+   * recheck なら、変わっていないはずのノートも、ページの中身を repo と比べ直す(違っていれば、更新時刻を進めて送り直す)。
    */
-  async backup(src: NoteSource, prev: Record<string, string> = {}, removed: string[] = [], now = Date.now()): Promise<BackupResult> {
+  async backup(src: NoteSource, prev: Record<string, string> = {}, removed: string[] = [], now = Date.now(), recheck = false): Promise<BackupResult> {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.backupOnce(src, prev, removed, now);
+        return await this.backupOnce(src, prev, removed, now, recheck);
       } catch (e) {
         // 別の端末が先に書き込んで先頭が進んでいた(fast-forward できない)ら、もう一度最初から
         if (e instanceof GitHubError && e.status === 422 && attempt < 2) continue;
@@ -216,7 +228,7 @@ export class GitHubBackup {
     }
   }
 
-  private async backupOnce(src: NoteSource, prev: Record<string, string>, removed: string[], now: number): Promise<BackupResult> {
+  private async backupOnce(src: NoteSource, prev: Record<string, string>, removed: string[], now: number, recheck: boolean): Promise<BackupResult> {
     const head = await this.head();
     const remote = await this.files(head.tree);
     const notes = await src.listNotes();
@@ -226,17 +238,33 @@ export class GitHubBackup {
     want.set('README.md', { text: readme(notes) });
     keep.add('README.md');
 
-    for (const note of notes) {
-      const nf = noteFile(note), nsha = await gitBlobSha(nf), np = notePath(note.id);
-      state[note.id] = nsha;
-      const folder = `${ROOT}${note.id}/`;
-      if (prev[note.id] === nsha && remote.get(np) === nsha) {
-        // 前回から変わっていない。repo にあるそのノートのファイルはそのまま
-        for (const p of remote.keys()) if (p.startsWith(folder)) keep.add(p);
+    for (const listed of notes) {
+      const id = listed.id, np = notePath(id), sha = await gitBlobSha(noteFile(listed));
+      const asIs = () => { for (const p of remote.keys()) if (p.startsWith(`${ROOT}${id}/`)) keep.add(p); };
+      if (prev[id] === sha && remote.has(np) && (remote.get(np) === sha ? !recheck : await this.isNewer(remote.get(np)!, listed))) {
+        // 前に送った(読み込んだ)ときから、手元では変わっていない。repo にあるそのノートのファイルはそのままにする。
+        // 別の端末がもっと新しい内容を送っていても、ここで手元の古い内容に戻さない
+        state[id] = sha;
+        asIs();
         continue;
       }
+      // 送るノートは、線と一緒に読み直す。別々に読むと、間に書いた線が、前の note.json と組になって送られる
+      let cur = await src.snapshot(id);
+      if (cur && recheck && prev[id] === sha && remote.get(np) === sha) {
+        const mine = new Set([np]);
+        let same = true;
+        for (const [p, list] of pageGroups(cur.note, cur.strokes)) { mine.add(p); if (remote.get(p) !== (await cachedPage(p, list)).sha) same = false; }
+        for (const p of remote.keys()) if (p.startsWith(`${ROOT}${id}/`) && !mine.has(p)) same = false;
+        if (same) { state[id] = sha; asIs(); continue; }
+        // 更新時刻も進めて送り直す。同じ時刻のままだと、古い内容を読み込んでいた別の端末が、同じ比べ直しで元に戻してしまう
+        await src.touch(id);
+        cur = await src.snapshot(id);
+      }
+      if (!cur) { asIs(); continue; } // この間に完全に削除された
+      const nf = noteFile(cur.note), nsha = await gitBlobSha(nf);
+      state[id] = nsha;
       want.set(np, { text: nf, sha: nsha }); keep.add(np);
-      for (const [p, list] of pageGroups(note, await src.strokesOf(note.id))) { want.set(p, await cachedPage(p, list)); keep.add(p); }
+      for (const [p, list] of pageGroups(cur.note, cur.strokes)) { want.set(p, await cachedPage(p, list)); keep.add(p); }
     }
 
     const changes: { path: string; mode: '100644'; type: 'blob'; sha: string | null }[] = [];
@@ -268,6 +296,12 @@ export class GitHubBackup {
     });
     await this.api('PATCH', `/git/refs/heads/${this.branch}`, { sha: commit.sha, force: false });
     return { commit: commit.sha, files: changes.length, state };
+  }
+
+  /** repo の note.json(blob の sha)が、手元のノートより新しいか。読めなければ新しくないとみなす(手元の内容を送る) */
+  private async isNewer(blob: string, local: Note): Promise<boolean> {
+    const b = await this.api<{ content: string }>('GET', `/git/blobs/${blob}`);
+    try { return (JSON.parse(fromBase64(b.content)).note as Note).updated > local.updated; } catch { return false; }
   }
 
   /** repo の内容を読み出して、バックアップファイルと同じ形にする(Store.importAll に渡す) */
