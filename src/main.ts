@@ -5,7 +5,7 @@ import type { GitHubConfig } from './github';
 import { LAB_OFFER_KEY, readLabGitHub } from './labconfig';
 import { Controller } from './controller';
 import { Doc, type DocSink } from './doc';
-import { type Note, PAGE_W, newNote, noteBounds, pageIndexAt, pageRect } from './model';
+import { type Note, PAGE_W, newNote, nextUpdated, noteBounds, pageIndexAt, pageRect } from './model';
 import { Renderer, markerColor } from './render';
 import { type Backup, Store } from './store';
 import type { TouchReport } from './touchstats';
@@ -39,6 +39,9 @@ const fmtDate = (t: number) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
+/** 読み込みで置き換えたノートに、手元にしか無い線があったとき */
+const keptText = (titles: string[]) => (titles.length ? `。手元にしか無かった内容は「${titles.join('」「')}」に残しました` : '');
+
 async function main(): Promise<void> {
   // ?lab=1: 実験機。別の保存領域を使い、本物のノートには触らない(src/lab/)
   const lab = new URLSearchParams(location.search).has('lab');
@@ -71,18 +74,15 @@ async function main(): Promise<void> {
   // ---- GitHub への自動バックアップ ----
   /** lab の保存領域にある GitHub の設定(本体が未設定のときだけ読む。下の useLabConfig) */
   let labCfg: GitHubConfig | null = null;
-  const auto = new AutoBackup(store, {
-    listNotes: () => store.listNotes(),
-    strokesOf: id => (doc?.note.id === id ? Promise.resolve([...doc.strokes.values()]) : store.strokesOf(id)),
-  }, () => c.busy);
+  const auto = new AutoBackup(store, () => c.busy);
+  store.live = id => (doc?.note.id === id ? { note: doc.note, strokes: doc.strokes.values() } : null);
   store.onChange = () => auto.changed();
   auto.onStatus = () => { renderGh(); updateBadge(); };
   await auto.load();
 
   // 書き込みは Store が成功するまで再試行する(失敗で捨てない)。失敗している間は消えない警告を出す
   const sink: DocSink = {
-    saveStrokes: (put, del) => { store.saveStrokes(put, del).catch(fail); },
-    saveNote: n => { store.putNote(n).catch(fail); },
+    save: (note, put, del) => { store.save(note, put, del).catch(fail); },
     invalidate: b => r.invalidate(b),
   };
   let saveWasBad = false;
@@ -111,14 +111,14 @@ async function main(): Promise<void> {
     c.clearSelection();
     closePageMenu();
     flushView();
-    const note = await store.getNote(id);
-    if (!note) return;
-    doc = new Doc(note, await store.strokesOf(id), sink);
+    const got = await store.openNote(id);
+    if (!got) return;
+    doc = new Doc(got.note, got.strokes, sink);
     r.setDoc(doc);
     // 開いたときは fit(紙の幅 = 画面幅)。縦の位置だけ前回の続きから(倍率と横の位置は保存してあっても使わない)
     const v = await store.getMeta<SavedView>('view:' + id);
     r.fitView(v?.top);
-    await store.setMeta('lastNote', id);
+    store.setMeta('lastNote', id).catch(() => {}); // 手元の保存が止まっていても、ノートは開けるようにする
     renderTitle();
     syncTools();
   }
@@ -198,7 +198,7 @@ async function main(): Promise<void> {
     titleInput.hidden = true; $('#title').hidden = false;
     const v = titleInput.value.trim();
     if (doc && v && v !== doc.note.title) {
-      doc.note.title = v; doc.note.updated = Date.now();
+      doc.note.title = v; doc.note.updated = nextUpdated(doc.note);
       store.putNote(doc.note).catch(fail);
     }
     renderTitle();
@@ -573,8 +573,8 @@ async function main(): Promise<void> {
   };
   $('#ghRestore').onclick = async () => {
     try {
-      const n = await auto.restore();
-      toast(n ? `${n} 冊のノートを GitHub から読み込みました` : 'GitHub に手元より新しい内容はありませんでした');
+      const kept: string[] = [], n = await auto.restore(copy => kept.push(copy.title));
+      toast(n ? `${n} 冊のノートを GitHub から読み込みました${keptText(kept)}` : 'GitHub に手元より新しい内容はありませんでした');
       if (doc) await openNote(doc.note.id);
       await renderDrawer();
     } catch (e) {
@@ -623,8 +623,8 @@ async function main(): Promise<void> {
     input.value = '';
     if (!f) return;
     try {
-      const n = await store.importAll(JSON.parse(await f.text()) as Backup);
-      toast(n ? `${n} 冊のノートを読み込みました` : '新しい内容はありませんでした');
+      const kept: string[] = [], n = await store.importAll(JSON.parse(await f.text()) as Backup, { onCopy: copy => kept.push(copy.title) });
+      toast(n ? `${n} 冊のノートを読み込みました${keptText(kept)}` : '新しい内容はありませんでした');
       if (doc) await openNote(doc.note.id);
       await renderDrawer();
     } catch (err) {

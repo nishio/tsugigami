@@ -6,8 +6,7 @@ import { PAGE_H, type Stroke, newNote, pageTop } from '../src/model';
 function setup() {
   const log = { put: [] as string[], del: [] as string[], notes: 0, inval: 0 };
   const sink: DocSink = {
-    saveStrokes: (p, d) => { log.put.push(...p.map(s => s.id)); log.del.push(...d); },
-    saveNote: () => { log.notes++; },
+    save: (_note, p, d) => { log.notes++; log.put.push(...p.map(s => s.id)); log.del.push(...d); },
     invalidate: () => { log.inval++; },
   };
   const note = newNote(0);

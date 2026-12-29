@@ -1,7 +1,7 @@
 // 開いているノート 1 冊ぶんのメモリ上の状態: ストローク、空間索引、取り消し履歴。
 // 変更はすべて Op を通し、適用と同時に保存先(sink)へ流す。
 import { overlaps } from './geom';
-import { type Box, type Note, PAGE_GAP, PAGE_W, type Page, type Stroke, noteBounds, pageTop } from './model';
+import { type Box, type Note, PAGE_GAP, PAGE_W, type Page, type Stroke, nextUpdated, noteBounds, pageTop } from './model';
 
 export type Op =
   | { t: 'add'; s: Stroke[] }
@@ -19,8 +19,8 @@ export function inverse(op: Op): Op {
 }
 
 export interface DocSink {
-  saveStrokes(put: Stroke[], del: string[]): void;
-  saveNote(note: Note): void;
+  /** 線の追加・削除と、それで変わったノートを、まとめて保存する */
+  save(note: Note, put: Stroke[], del: string[]): void;
   /** 見た目が変わった範囲。null は全体 */
   invalidate(box: Box | null): void;
 }
@@ -40,6 +40,7 @@ export class Doc {
 
   constructor(public note: Note, strokes: Stroke[], private sink: DocSink) {
     for (const s of strokes) this.insert(s);
+    this.growPages(); // 線があるのにページが足りないノートでも、線のある所まで見えるようにする
   }
 
   nextZ(): number { return ++this.zMax; }
@@ -106,20 +107,23 @@ export class Doc {
     }
     // 削除と追加で同じ id が出る(swap)ときは追加を優先する
     const putIds = new Set(put.map(s => s.id));
-    if (put.length || del.length) this.sink.saveStrokes(put, del.filter(id => !putIds.has(id)));
     this.ensureTrailingPage();
-    this.note.updated = Date.now();
-    this.sink.saveNote(this.note);
+    this.note.updated = nextUpdated(this.note);
+    this.sink.save(this.note, put, del.filter(id => !putIds.has(id)));
   }
 
   /** 最後のページに何か書かれたら、その下に白紙のページを 1 枚足す */
   private ensureTrailingPage(): void {
-    let bottom = -Infinity;
-    for (const s of this.strokes.values()) if (s.b[3] > bottom) bottom = s.b[3];
     const from = this.note.pages.length;
-    while (bottom > pageTop(this.note.pages.length - 1)) this.note.pages.push({ w: 1 });
+    this.growPages();
     // 前の最後のページの紙も、ページの間まで伸びて継ぎ目が変わる(右へ継いだ紙の下端も)
     if (this.note.pages.length > from) this.sink.invalidate([0, pageTop(from - 1), noteBounds(this.note)[2], pageTop(this.note.pages.length)]);
+  }
+
+  private growPages(): void {
+    let bottom = -Infinity;
+    for (const s of this.strokes.values()) if (s.b[3] > bottom) bottom = s.b[3];
+    while (bottom > pageTop(this.note.pages.length - 1)) this.note.pages.push({ w: 1 });
   }
 
   private insert(s: Stroke): void {

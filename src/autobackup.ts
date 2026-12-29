@@ -1,12 +1,15 @@
 // GitHub への自動バックアップの段取り: いつ走らせるか、前回の状態、失敗したときの再試行。
 // 書き終わって少し手が止まったら(IDLE_MS)、書き続けていても一定時間ごとに(MAX_WAIT_MS)、
 // アプリが裏に回るとき、起動したとき、通信が戻ったときに走らせる。
-import { GitHubBackup, type GitHubConfig, type NoteSource } from './github';
+import { GitHubBackup, type GitHubConfig, gitBlobSha, noteFile } from './github';
+import type { Note } from './model';
 import type { Store } from './store';
 
 const IDLE_MS = 20_000;
 const MAX_WAIT_MS = 180_000;
 const RETRY_MS = 60_000;
+/** 手元への保存が終わるのを待つ上限。容量不足などで終わらないときも、外の写しは進める */
+const FLUSH_WAIT_MS = 10_000;
 
 export interface AutoStatus {
   configured: boolean;
@@ -19,7 +22,11 @@ export interface AutoStatus {
   dirty: boolean;
 }
 
-interface Saved { repo: string; notes: Record<string, string> }
+/**
+ * v が無いのは 2026-12-30 より前の版が残したもの。その版は、動かした・色を変えた線を古いまま送ることがあったので、
+ * 最初の 1 回だけ、変わっていないはずのノートも repo と比べ直す
+ */
+interface Saved { v?: 2; repo: string; notes: Record<string, string> }
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -30,16 +37,16 @@ export class AutoBackup {
   private error: string | null = null;
   private dirty = false;
   private changes = 0;
+  /** 前に送り始めた後の、最初の変更の時刻(無ければ 0) */
   private firstDirty = 0;
   private timer = 0;
   private running: Promise<void> | null = null;
   private again = false;
 
   /**
-   * @param source 送る内容の読み出し元。開いているノートは画面上(メモリ)の内容を渡すと、保存領域から読み直さずに済む
    * @param busy ペンで書いている最中なら true(その間は送る準備の重い処理を始めない)
    */
-  constructor(private store: Store, private source: NoteSource = store, private busy: () => boolean = () => false, private fetchImpl?: Fetch) {}
+  constructor(private store: Store, private busy: () => boolean = () => false, private fetchImpl?: Fetch) {}
 
   get status(): AutoStatus {
     return { configured: !!this.cfg, running: !!this.running, lastOk: this.lastOk, error: this.error, dirty: this.dirty };
@@ -71,9 +78,9 @@ export class AutoBackup {
   /** ノートに変更があった(書いた・消した・改名した…) */
   changed(): void {
     this.changes++;
+    if (!this.firstDirty) this.firstDirty = Date.now();
     if (!this.dirty) {
       this.dirty = true;
-      this.firstDirty = Date.now();
       this.store.setMeta('github:dirty', true).catch(() => {});
       this.emit();
     }
@@ -96,7 +103,7 @@ export class AutoBackup {
   private schedule(ms: number): void {
     if (!this.cfg) return;
     clearTimeout(this.timer);
-    if (this.dirty && Date.now() - this.firstDirty > MAX_WAIT_MS) ms = 0;
+    if (this.firstDirty && Date.now() - this.firstDirty > MAX_WAIT_MS) ms = 0;
     this.timer = window.setTimeout(() => {
       if (this.busy()) { this.schedule(2000); return; }
       this.run().catch(() => {});
@@ -112,21 +119,28 @@ export class AutoBackup {
     this.running = (async () => {
       this.emit();
       const seen = this.changes;
+      // 3 分の上限は、ここから先の変更で数え直す。数え直さないと、失敗した後の再試行まで待ち時間が 0 になる
+      this.firstDirty = 0;
       try {
-        await this.store.flush(); // 手元への保存が済んだものを送る
+        // 手元への保存が済んだものを送る。保存が失敗し続けているときは、保存待ちの分も含めて先に送る
+        const saved = await this.flushed();
         const prev = await this.store.getMeta<Saved>('github:state');
         const removed = (await this.store.getMeta<string[]>('github:removed')) ?? [];
-        const r = await new GitHubBackup(cfg, this.fetchImpl).backup(this.source, prev?.repo === cfg.repo ? prev.notes : {}, removed);
+        // 比べ直しでは更新時刻を保存するので、手元の保存が止まっている間はしない
+        const recheck = prev?.v !== 2 && saved;
+        const r = await new GitHubBackup(cfg, this.fetchImpl).backup(this.store, prev?.repo === cfg.repo ? prev.notes : {}, removed, Date.now(), recheck);
         if (this.cfg !== cfg) return; // 途中で設定が変わった
-        await this.store.setMeta('github:state', { repo: cfg.repo, notes: r.state } satisfies Saved);
+        // 手元の保存が止まっていると終わらないので、覚え書きの保存は待たない(線より後に並ぶので、線より先には残らない)
+        const keep = (key: string, value: unknown) => { this.store.setMeta(key, value).catch(() => {}); };
+        keep('github:state', { ...(prev?.v === 2 || saved ? { v: 2 as const } : {}), repo: cfg.repo, notes: r.state } satisfies Saved);
         const rest = ((await this.store.getMeta<string[]>('github:removed')) ?? []).filter(id => !removed.includes(id));
-        await this.store.setMeta('github:removed', rest);
+        keep('github:removed', rest);
         this.lastOk = Date.now();
-        await this.store.setMeta('github:lastOk', this.lastOk);
+        keep('github:lastOk', this.lastOk);
         this.error = null;
         if (this.changes === seen) {
           this.dirty = false;
-          await this.store.setMeta('github:dirty', false);
+          keep('github:dirty', false);
         }
       } catch (e) {
         this.error = (e as Error)?.message ?? String(e);
@@ -142,11 +156,54 @@ export class AutoBackup {
     return this.running;
   }
 
-  /** GitHub の内容を読み出す(手元より新しいノートだけ取り込むのは Store.importAll の役目) */
-  async restore(): Promise<number> {
-    if (!this.cfg) throw new Error('GitHub の設定がありません');
-    await this.store.flush();
-    return this.store.importAll(await new GitHubBackup(this.cfg, this.fetchImpl).restore());
+  /**
+   * GitHub の内容を読み出して、手元より新しいノートだけ取り込む。
+   * まだ送っていない線があるノートを置き換えるときは、手元の内容を別のノートに残す(onCopy で知らせる)。
+   */
+  async restore(onCopy?: (copy: Note) => void): Promise<number> {
+    const cfg = this.cfg;
+    if (!cfg) throw new Error('GitHub の設定がありません');
+    while (this.running) await this.running;
+    const job = this.restoreFrom(cfg, onCopy);
+    // 取り込んでいる間は送らない。その間に頼まれた送信は、終わってから行う
+    this.running = job.then(() => {}, () => {});
+    this.emit();
+    try {
+      return await job;
+    } finally {
+      this.running = null;
+      this.emit();
+      const now = this.again;
+      this.again = false;
+      if (now) this.schedule(0);
+    }
+  }
+
+  private async restoreFrom(cfg: GitHubConfig, onCopy?: (copy: Note) => void): Promise<number> {
+    if (!(await this.flushed())) throw new Error('この iPad への保存が終わっていません。保存できるようになってから、もう一度試してください');
+    const data = await new GitHubBackup(cfg, this.fetchImpl).restore();
+    const saved = await this.store.getMeta<Saved>('github:state'), sent = saved?.repo === cfg.repo ? saved.notes : {};
+    const clean = new Map<string, number>();
+    for (const n of await this.store.listNotes()) if (sent[n.id] === await gitBlobSha(noteFile(n))) clean.set(n.id, n.updated);
+    const shas = new Map<string, string>();
+    for (const n of data.notes) shas.set(n.id, await gitBlobSha(noteFile(n)));
+    return this.store.importAll(data, {
+      clean, onCopy,
+      // 取り込んだ内容は repo と同じだと、同じトランザクションで覚える。
+      // 覚えていないと、次に起動したときに「まだ送っていない」とみなして、repo の新しい内容を上書きする
+      also: (meta, note) => {
+        const r = meta.get('github:state') as IDBRequest<Saved | null | undefined>;
+        r.onsuccess = () => meta.put({ ...(r.result?.v ? { v: r.result.v } : {}), repo: cfg.repo, notes: { ...(r.result?.repo === cfg.repo ? r.result.notes : {}), [note.id]: shas.get(note.id)! } } satisfies Saved, 'github:state');
+      },
+    });
+  }
+
+  /** 手元への保存が終わるのを、上限の時間まで待つ。終わったら true */
+  private flushed(): Promise<boolean> {
+    return new Promise(ok => {
+      const timer = setTimeout(() => ok(false), FLUSH_WAIT_MS);
+      void this.store.flush().then(() => { clearTimeout(timer); ok(true); });
+    });
   }
 
   private emit(): void { this.onStatus(this.status); }

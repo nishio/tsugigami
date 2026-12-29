@@ -41,6 +41,9 @@ export interface Note {
   trashed?: number;
 }
 
+/** 変更したノートに付ける更新時刻。時計の進んだ端末で書いたノートに書き足しても、前より必ず新しくなる */
+export const nextUpdated = (note: Note, now = Date.now()): number => Math.max(now, note.updated + 1);
+
 export const newId = (): string => crypto.randomUUID();
 
 /**
