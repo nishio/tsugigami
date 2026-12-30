@@ -5,7 +5,7 @@ import type { GitHubConfig } from './github';
 import { LAB_OFFER_KEY, readLabGitHub } from './labconfig';
 import { Controller } from './controller';
 import { Doc, type DocSink } from './doc';
-import { type Note, PAGE_W, newNote, nextUpdated, noteBounds, pageIndexAt, pageRect } from './model';
+import { type Note, PAGE_W, type Page, newNote, nextUpdated, noteBounds, pageIndexAt, pageIndexByDate, pageRect, pageTop } from './model';
 import { Renderer, markerColor } from './render';
 import { type Backup, Store } from './store';
 import type { TouchReport } from './touchstats';
@@ -38,6 +38,11 @@ const fmtDate = (t: number) => {
   const d = new Date(t), p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
+
+/** ページの作成日時。記録が無ければ空。GitHub の履歴から埋めたものは、おおよそなので「頃」を付ける */
+const pageDate = (p: Page) => (p.created == null ? '' : fmtDate(p.created) + (p.approx ? ' 頃' : ''));
+/** <input type="datetime-local"> の値(その端末の時刻で YYYY-MM-DDTHH:MM) */
+const toLocalInput = (t: number) => fmtDate(t).replace(' ', 'T');
 
 /** 読み込みで置き換えたノートに、手元にしか無い線があったとき */
 const keptText = (titles: string[]) => (titles.length ? `。手元にしか無かった内容は「${titles.join('」「')}」に残しました` : '');
@@ -110,6 +115,7 @@ async function main(): Promise<void> {
     c.reset(); // 書きかけがあれば元のノートに確定させてから切り替える
     c.clearSelection();
     closePageMenu();
+    closeJump();
     flushView();
     const got = await store.openNote(id);
     if (!got) return;
@@ -261,6 +267,8 @@ async function main(): Promise<void> {
     act('narrow').hidden = !rightBlank(i);
     act('right').hidden = w < 2;
     act('fit').disabled = r.fit;
+    const date = pageDate(doc.note.pages[i]);
+    $('#pageInfo').textContent = `${i + 1} / ${doc.note.pages.length} ページ${date ? ' · ' + date : ''}`;
     pageMenu.hidden = false;
     r.onViewChange(); // つまみの印とメニューの位置
   }
@@ -286,6 +294,7 @@ async function main(): Promise<void> {
     if (a === 'widen') { resizePage(i, 1); showRight(i); }
     else if (a === 'narrow') resizePage(i, -1);
     else if (a === 'right') showRight(i);
+    else if (a === 'jump') openJump(i);
     else if (a === 'fit') {
       // 画面の真ん中に見えていた所を、真ん中に残したまま fit にする
       const [, cy] = r.toWorld(0, r.H / 2);
@@ -299,7 +308,7 @@ async function main(): Promise<void> {
   const resizePage = (i: number, dw: number) => {
     if (!doc) return;
     const before = doc.note.pages.map(p => ({ ...p }));
-    const after = before.map((p, k) => (k === i ? { w: p.w + dw } : { ...p }));
+    const after = before.map((p, k) => (k === i ? { ...p, w: p.w + dw } : { ...p }));
     c.clearSelection();
     // 外す前に、選択の変形を確定させたうえで白紙か確かめ直す
     if (dw < 0) {
@@ -311,11 +320,24 @@ async function main(): Promise<void> {
     r.request();
     syncTools();
   };
+  // ---- ページ番号と作成日時の札 ----
+  // 縮小して見ている間、各ページに出す(nishio「どれが11ページかわからない、縮小表示をした時にページ番号(と作成日時)が出るべき」2026-12-30)。
+  // fit や拡大の間は出さない(書いた線を隠さない)。ページを指定して移動した直後だけ、移動先のページに数秒出す
+  const LABEL_ZOOM = 0.9, LABEL_W = 132, LABEL_H = 40, FLASH_MS = 3000;
+  const labels: HTMLElement[] = [];
+  let flashPage = -1, flashTimer = 0;
+  const pageTag = (k: number): HTMLElement => {
+    let el = labels[k];
+    if (!el) { el = labels[k] = document.createElement('div'); el.className = 'page-label'; pageLayer.append(el); }
+    return el;
+  };
+
   r.onViewChange = () => {
     clearTimeout(viewTimer);
     viewTimer = window.setTimeout(flushView, 500);
-    let n = 0, menuAt: [number, number] | null = null;
+    let n = 0, nl = 0, menuAt: [number, number] | null = null;
     if (doc) {
+      const small = !r.fit && r.view.s < r.fitScale() * LABEL_ZOOM;
       for (let i = 0; i < doc.note.pages.length; i++) {
         const pr = pageRect(doc.note, i);
         const [x0, y0] = r.toScreen(pr[0], pr[1]), [, y1] = r.toScreen(pr[0], pr[3]);
@@ -331,9 +353,25 @@ async function main(): Promise<void> {
         b.style.transform = `translate(${hx}px, ${cy - HANDLE_H / 2}px)`;
         b.hidden = false;
         if (menuPage === i) menuAt = [hx + HANDLE_W, cy];
+        if (small || flashPage === i) {
+          const p = doc.note.pages[i], el = pageTag(nl++), key = `${i}|${p.created ?? ''}|${p.approx ? 1 : 0}`;
+          if (el.dataset.key !== key) {
+            el.dataset.key = key; el.dataset.page = String(i);
+            el.innerHTML = '<b></b><small></small>';
+            el.firstChild!.textContent = `${i + 1} ページ`;
+            el.lastChild!.textContent = pageDate(p);
+          }
+          // 紙の右に机が見えていればその上、見えていなければ紙の右上の角に重ねる。ページの上端が画面の上へ出ても、見えている間は上に留める
+          const x1 = r.toScreen(pr[2], pr[1])[0];
+          const lx = r.W - x1 >= LABEL_W + 20 ? x1 + 6 : Math.min(x1, r.W - 14) - LABEL_W - 4;
+          const ly = Math.max(y0, Math.min(Math.max(0, y0) + 4, y1 - LABEL_H - 2));
+          el.style.transform = `translate(${lx}px, ${ly}px)`;
+          el.hidden = false;
+        }
       }
     }
     for (let k = n; k < pool.length; k++) pool[k].hidden = true;
+    for (let k = nl; k < labels.length; k++) labels[k].hidden = true;
     if (menuPage >= 0) {
       if (!menuAt) closePageMenu();
       else {
@@ -344,6 +382,59 @@ async function main(): Promise<void> {
     }
     placeScroller();
   };
+
+  // ---- ページを指定して移動(ページ番号・作成日時)----
+  // nishio「ページ番号指定/作成日時指定でジャンプできるべき」(2026-12-30)。紙の左のメニューから開く
+  const jump = $('#jump'), jumpNo = $('#jumpNo') as HTMLInputElement, jumpDate = $('#jumpDate') as HTMLInputElement;
+  /** i ページ目の上端を画面の上端へ。倍率は変えない。どのページかが分かるように、そのページの札を数秒出す */
+  function jumpToPage(i: number): void {
+    if (!doc) return;
+    i = Math.max(0, Math.min(doc.note.pages.length - 1, i));
+    c.reset(); // 慣性で動いている最中なら止める
+    r.view.y = 8 - pageTop(i) * r.view.s;
+    r.clampView(); r.settle();
+    flashPage = i;
+    clearTimeout(flashTimer);
+    flashTimer = window.setTimeout(() => { flashPage = -1; r.onViewChange(); }, FLASH_MS);
+    const date = pageDate(doc.note.pages[i]);
+    toast(`${i + 1} / ${doc.note.pages.length} ページ${date ? ' · ' + date : ''}`);
+  }
+  function openJump(i: number): void {
+    if (!doc) return;
+    const pages = doc.note.pages, dated = pages.filter(p => p.created != null).map(p => p.created!);
+    $('#jumpNoRange').textContent = `(1〜${pages.length})`;
+    jumpNo.max = String(pages.length);
+    jumpNo.value = '';
+    jumpDate.value = pages[i].created != null ? toLocalInput(pages[i].created!) : '';
+    $('#jumpDateInfo').textContent = dated.length
+      ? `その日時に書いていたページへ移動します。作成日時の記録があるのは ${dated.length} ページ(${fmtDate(Math.min(...dated))} 〜 ${fmtDate(Math.max(...dated))})`
+      : 'このノートには、作成日時の記録があるページがまだありません';
+    jump.hidden = false;
+  }
+  function closeJump(): void { jump.hidden = true; }
+  $('#jumpByNo').addEventListener('submit', e => {
+    e.preventDefault();
+    if (!doc) return;
+    const n = Number(jumpNo.value);
+    if (!Number.isInteger(n) || n < 1 || n > doc.note.pages.length) { toast(`1 から ${doc.note.pages.length} の番号を入れてください`, true); return; }
+    closeJump();
+    jumpToPage(n - 1);
+  });
+  $('#jumpByDate').addEventListener('submit', e => {
+    e.preventDefault();
+    if (!doc) return;
+    const t = new Date(jumpDate.value).getTime();
+    if (!Number.isFinite(t)) { toast('日時を入れてください', true); return; }
+    const i = pageIndexByDate(doc.note, t);
+    if (i < 0) { toast('このノートには、作成日時の記録があるページがまだありません', true); return; }
+    closeJump();
+    jumpToPage(i);
+  });
+  $('#jumpClose').onclick = closeJump;
+  jump.addEventListener('keydown', e => { if (e.key === 'Escape') closeJump(); });
+  document.addEventListener('pointerdown', e => {
+    if (!jump.hidden && !(e.target instanceof Element && e.target.closest('#jump'))) closeJump();
+  }, true);
 
   // ---- 右端のスクロールつまみ(長いノートを素早く行き来する) ----
   const scroller = $('#scroller'), pageLabel = $('#pageLabel');
@@ -665,7 +756,7 @@ async function main(): Promise<void> {
     else if (mod && k === 'x') c.cut();
     else if (mod && k === 'v') c.paste();
     else if ((k === 'backspace' || k === 'delete') && c.sel) c.deleteSelection();
-    else if (k === 'escape') { c.clearSelection(); closePageMenu(); }
+    else if (k === 'escape') { c.clearSelection(); closePageMenu(); closeJump(); }
   });
 
   // ページ自体のピンチズームを止める
@@ -709,7 +800,7 @@ async function main(): Promise<void> {
     error: message => toast(message, true),
   }).check;
   // テストと lab から状態を覗く・動かすための口
-  const app = { get doc() { return doc; }, r, c, store, auto, openNote, createNote };
+  const app = { get doc() { return doc; }, r, c, store, auto, openNote, createNote, jumpToPage };
   (window as unknown as { tsugigami: unknown }).tsugigami = app;
   if (lab) {
     const m = await import('./lab/index');

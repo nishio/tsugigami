@@ -27,8 +27,14 @@ export interface Stroke {
 
 export type Paper = 'plain' | 'grid';
 
-/** ページ。w は A4 何枚分の横幅か(右へ継ぎ足すと増える) */
-export interface Page { w: number }
+/**
+ * ページ。w は A4 何枚分の横幅か(右へ継ぎ足すと増える)。
+ * created は、そのページに最初の線が載った時刻(Doc が付ける)。白紙の最後のページは前のページに書いた時点で
+ * 自動で足されるので、ページが足された時刻ではなく、書き始めた時刻を「作成日時」とする。
+ * この欄を足す前に書いたページには無い。approx は、GitHub のバックアップの履歴から埋めた、おおよその時刻
+ * (そのページのファイルが最初に送られた時刻。autobackup.ts)。
+ */
+export interface Page { w: number; created?: number; approx?: true }
 
 export interface Note {
   id: string;
@@ -73,10 +79,26 @@ export function noteBounds(note: Note): Box {
   return [0, 0, PAGE_W * w, pageTop(note.pages.length - 1) + PAGE_H];
 }
 
+/** y を含む(またはその直上の)ページ番号。ページの数では切らない */
+export const pageSlot = (y: number): number => Math.max(0, Math.floor(y / (PAGE_H + PAGE_GAP)));
+
 /** y を含む(またはその直上の)ページ番号 */
 export function pageIndexAt(note: Note, y: number): number {
-  const i = Math.floor(y / (PAGE_H + PAGE_GAP));
-  return Math.max(0, Math.min(note.pages.length - 1, i));
+  return Math.min(note.pages.length - 1, pageSlot(y));
+}
+
+/**
+ * t の時点で書いていたページ: 作成日時が t 以前のページのうち、作成日時がいちばん新しいもの。
+ * t がどの記録よりも前なら、記録のあるいちばん古いページ。作成日時の記録が 1 つも無ければ -1。
+ */
+export function pageIndexByDate(note: Note, t: number): number {
+  let hit = -1, oldest = -1;
+  note.pages.forEach((p, i) => {
+    if (p.created == null) return;
+    if (oldest < 0 || p.created < note.pages[oldest].created!) oldest = i;
+    if (p.created <= t && (hit < 0 || p.created >= note.pages[hit].created!)) hit = i;
+  });
+  return hit >= 0 ? hit : oldest;
 }
 
 /**
