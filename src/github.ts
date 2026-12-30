@@ -298,6 +298,37 @@ export class GitHubBackup {
     return { commit: commit.sha, files: changes.length, state };
   }
 
+  /**
+   * path のファイルが repo に最初に入った commit と、その時刻。履歴に無ければ null。
+   * 新しい順に 100 件ずつ返るので、最後の 1 件まで読む
+   */
+  private async firstCommit(path: string): Promise<{ sha: string; time: number } | null> {
+    let last: { sha: string; commit: { committer: { date: string } } } | undefined;
+    for (let page = 1; ; page++) {
+      const list = await this.api<NonNullable<typeof last>[]>('GET', `/commits?path=${encodeURIComponent(path)}&per_page=100&page=${page}`);
+      if (list.length) last = list[list.length - 1];
+      if (list.length < 100) break;
+    }
+    return last ? { sha: last.sha, time: Date.parse(last.commit.committer.date) } : null;
+  }
+
+  /**
+   * ノートのページごとに、そのページのファイルが最初に送られた時刻(ページの番号 -> 時刻)。
+   * 作成日時の欄が無い頃に書いたページに、おおよその日時を入れるために使う。
+   * note.json と同じ commit で入ったページは入れない: バックアップを始めた(または読み込んだ)時にもう書いてあったので、
+   * 書いた時刻は分からない。ファイルが履歴に無いページ(白紙)も入れない。
+   */
+  async pageDates(id: string, pages: number[]): Promise<Map<number, number>> {
+    const out = new Map<number, number>();
+    const start = await this.firstCommit(notePath(id));
+    if (!start) return out;
+    await pool(pages, async i => {
+      const c = await this.firstCommit(pagePath(id, i));
+      if (c && c.sha !== start.sha && Number.isFinite(c.time)) out.set(i, c.time);
+    });
+    return out;
+  }
+
   /** repo の note.json(blob の sha)が、手元のノートより新しいか。読めなければ新しくないとみなす(手元の内容を送る) */
   private async isNewer(blob: string, local: Note): Promise<boolean> {
     const b = await this.api<{ content: string }>('GET', `/git/blobs/${blob}`);

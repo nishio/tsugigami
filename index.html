@@ -64,10 +64,32 @@
 
   <!-- 紙の左のメニュー(ページごとのつまみから開く) -->
   <div id="pageMenu" role="menu" aria-label="ページ" hidden>
+    <div id="pageInfo"></div>
+    <button type="button" role="menuitem" data-act="jump">ページを指定して移動</button>
     <button type="button" role="menuitem" data-act="widen">右に紙を継ぐ</button>
     <button type="button" role="menuitem" data-act="narrow">右の紙を外す</button>
     <button type="button" role="menuitem" data-act="right">右の紙を見る</button>
     <button type="button" role="menuitem" data-act="fit">fit(紙の幅 = 画面の幅)</button>
+  </div>
+
+  <!-- ページ番号か作成日時を指定して移動する(紙の左のメニューから開く) -->
+  <div id="jump" role="dialog" aria-label="ページを指定して移動" hidden>
+    <form id="jumpByNo" novalidate>
+      <label for="jumpNo">ページ番号<span id="jumpNoRange"></span></label>
+      <div class="row">
+        <input id="jumpNo" type="number" inputmode="numeric" min="1" step="1">
+        <button type="submit" class="primary" id="jumpNoGo">移動</button>
+      </div>
+    </form>
+    <form id="jumpByDate" novalidate>
+      <label for="jumpDate">作成日時</label>
+      <div class="row">
+        <input id="jumpDate" type="datetime-local">
+        <button type="submit" id="jumpDateGo">移動</button>
+      </div>
+      <p class="muted small" id="jumpDateInfo"></p>
+    </form>
+    <div class="row end"><button type="button" id="jumpClose">閉じる</button></div>
   </div>
 
   <div id="selMenu" role="toolbar" aria-label="選択した線" hidden>

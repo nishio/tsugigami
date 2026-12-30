@@ -2,7 +2,7 @@
 // blob の sha は本物の git と同じ計算なので、手元と repo の比較がそのまま試せる。
 import { fromBase64, gitBlobSha, toBase64 } from '../src/github';
 
-interface Commit { tree: string; parents: string[]; message: string }
+interface Commit { tree: string; parents: string[]; message: string; date: number }
 
 export class FakeGitHub {
   blobs = new Map<string, string>();
@@ -40,7 +40,7 @@ export class FakeGitHub {
     const base = this.ref ? this.trees.get(this.commits.get(this.ref)!.tree)! : new Map<string, string>();
     const t = new Map(base); t.set(path, sha);
     const ts = this.id('t'); this.trees.set(ts, t);
-    const c = this.id('c'); this.commits.set(c, { tree: ts, parents: this.ref ? [this.ref] : [], message: 'elsewhere' });
+    const c = this.id('c'); this.commits.set(c, { tree: ts, parents: this.ref ? [this.ref] : [], message: 'elsewhere', date: Date.now() });
     this.ref = c;
   }
 
@@ -62,6 +62,20 @@ export class FakeGitHub {
     if (method === 'PUT' && (m = path.match(/^\/contents\/(.+)$/))) {
       await this.pushFromElsewhere(m[1], fromBase64(body.content));
       return json(201, {});
+    }
+    // commit の一覧(path を変えた commit だけ、新しい順)。ページの作成日時を履歴から埋めるときに使う
+    if (method === 'GET' && path.startsWith('/commits?')) {
+      const q = new URLSearchParams(path.slice('/commits?'.length));
+      const file = q.get('path')!, per = Number(q.get('per_page') ?? 30), page = Number(q.get('page') ?? 1);
+      const hits: { sha: string; commit: { committer: { date: string } } }[] = [];
+      for (let sha = this.ref; sha; ) {
+        const c = this.commits.get(sha)!, parent = c.parents[0] ? this.commits.get(c.parents[0]) : undefined;
+        if (this.trees.get(c.tree)!.get(file) !== (parent ? this.trees.get(parent.tree)!.get(file) : undefined)) {
+          hits.push({ sha, commit: { committer: { date: new Date(c.date).toISOString() } } });
+        }
+        sha = c.parents[0] ?? null;
+      }
+      return json(200, hits.slice((page - 1) * per, page * per));
     }
     if (method === 'GET' && (m = path.match(/^\/git\/commits\/(\w+)$/))) {
       const c = this.commits.get(m[1]);
@@ -112,7 +126,7 @@ export class FakeGitHub {
       return json(201, { sha });
     }
     if (method === 'POST' && path === '/git/commits') {
-      const sha = this.id('c'); this.commits.set(sha, { tree: body.tree, parents: body.parents, message: body.message });
+      const sha = this.id('c'); this.commits.set(sha, { tree: body.tree, parents: body.parents, message: body.message, date: Date.now() });
       return json(201, { sha });
     }
     if (method === 'PATCH' && path === '/git/refs/heads/main') {

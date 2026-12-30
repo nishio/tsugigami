@@ -28,6 +28,9 @@ export interface AutoStatus {
  */
 interface Saved { v?: 2; repo: string; notes: Record<string, string> }
 
+/** ページの作成日時を GitHub の履歴から埋め終えたノート(repo が変わったら数え直す) */
+interface Dated { repo: string; notes: Record<string, true> }
+
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export class AutoBackup {
@@ -142,6 +145,8 @@ export class AutoBackup {
           this.dirty = false;
           keep('github:dirty', false);
         }
+        // 送れた後で、作成日時の無いページに履歴から日時を入れる。失敗しても送信の成否には数えず、次に送れたときにやり直す
+        if (saved) await this.fillPageDates(cfg).catch(() => {});
       } catch (e) {
         this.error = (e as Error)?.message ?? String(e);
         this.schedule(RETRY_MS);
@@ -154,6 +159,26 @@ export class AutoBackup {
       }
     })();
     return this.running;
+  }
+
+  /**
+   * 作成日時の欄(Page.created)が無い頃に書いたページに、GitHub の履歴から日時を入れる。
+   * ノートごとに 1 回だけ調べる(それより後に書くページには Doc が付ける)。入れた日時はおおよそ(approx)。
+   * ノートが変わるので、もう一度送ることになる
+   */
+  private async fillPageDates(cfg: GitHubConfig): Promise<void> {
+    const key = 'github:pageDates', got = await this.store.getMeta<Dated>(key);
+    const done: Dated = got?.repo === cfg.repo ? got : { repo: cfg.repo, notes: {} };
+    const gh = new GitHubBackup(cfg, this.fetchImpl);
+    for (const n of await this.store.listNotes()) {
+      if (n.trashed || done.notes[n.id]) continue;
+      const blank = n.pages.flatMap((p, i) => (p.created == null ? [i] : []));
+      const dates = blank.length ? await gh.pageDates(n.id, blank) : new Map<number, number>();
+      if (this.cfg !== cfg) return;
+      if (dates.size) await this.store.datePages(n.id, dates);
+      done.notes[n.id] = true;
+      await this.store.setMeta(key, done);
+    }
   }
 
   /**

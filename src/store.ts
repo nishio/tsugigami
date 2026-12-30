@@ -217,6 +217,22 @@ export class Store {
     await this.putNote(note);
   }
 
+  /**
+   * ページの作成日時を、まだ無いページにだけ書く(GitHub の履歴から埋めるとき。おおよその時刻として印を付ける)。
+   * 書いたページの数を返す
+   */
+  async datePages(id: string, dates: Map<number, number>): Promise<number> {
+    const note = this.live(id)?.note ?? await this.getNote(id);
+    if (!note) return 0;
+    let n = 0;
+    for (const [i, t] of dates) {
+      const p = note.pages[i];
+      if (p && p.created == null) { p.created = t; p.approx = true; n++; }
+    }
+    if (n) { note.updated = nextUpdated(note); await this.putNote(note); }
+    return n;
+  }
+
   /** 書き込みのトランザクションの中で、ノートを書く。前の内容が、このタブの知っているものかも確かめる */
   private putChecked(ns: IDBObjectStore, note: Note): void {
     const prev = ns.get(note.id) as IDBRequest<Note | undefined>;
