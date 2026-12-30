@@ -65,7 +65,7 @@ LLM が書いて育てる開発 wiki。運用ルールは [CLAUDE.md](../CLAUDE.
 - [Notability のマーカーの重なりは乗算](findings/マーカーの重なりは乗算.md) — 見本の画素から推定し、e2e で再現を確認
 - [iPad の Safari では IndexedDB との接続が切れることがある](findings/SafariのIndexedDB接続切れ.md) — 文書・仕様による。開き直して再試行する
 - [GitHub へのバックアップの実測](findings/GitHubへのバックアップの実測.md) — 本物の API(CORS・空の repo)と、長いノートで送る量と時間
-- [線のガタつきを数値で比べる](findings/線のガタつきの計測.md) — 実機で確認。保存された点列は Notability と同等に滑らか。ガタつきの正体は、書いている最中に区間を足していくライブ層の描き方で縁のアンチエイリアスが潰れること(Chromium で再現)。iPad でペンを離した後も残る理由は未切り分け(切り分け用の lab 実験は 2026-10-30 に実行済み、結果は未取り込み)。道具は `tools/wobble.py`、`e2e/render-json.spec.ts`、`e2e/render-live.spec.ts`
+- [線のガタつきを数値で比べる](findings/線のガタつきの計測.md) — 実機で確認。保存された点列は Notability と同等に滑らか。ガタつきの正体は、書いている最中に区間を足していくライブ層の描き方で縁のアンチエイリアスが潰れること(Chromium で再現)。iPad でペンを離した後も残るのは、タイルに焼いた絵の縁が Safari で潰れるため(2026-10-28 の版を 2026-12-31 に計測。なぜ潰れるかと、今の版でどうかは未確認)。道具は `tools/wobble.py`、`tools/edge-aa.py`、`e2e/render-json.spec.ts`、`e2e/render-live.spec.ts`
 
 - [置いた手は短いタッチの群れとして届く(iPad の記録)](findings/置いた手は短いタッチの群れとして届く.md) — 実機で確認。書いている間は iPadOS が止めている。手は 3〜12 点・中央値 43ms の群れ、半分は pointercancel。ピンチ・スクロールは 2 点以下、cancel 0。動き出しの速さでは分けられない。2 本指タップは長い方の指 41〜75ms、手の触れは 9〜33ms。Pencil を持っている間の手の触れは OS が取り消す
 - [2 本指タップと手の触れは、長さと pointercancel でしか分けられない](findings/タップと手の触れは長さとcancelでしか分けられない.md) — 実機で確認。タップの記録の答えを file back したもの。着地のタイミング・間隔は重なる。分かれ目は長さ(≤33 / ≥41ms)と cancel。線が消えるなら次は 2 本指タップ取り消しの廃止(2026-11-06 にタップのジェスチャーごと外した)
