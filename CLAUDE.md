@@ -14,7 +14,7 @@ nishio が iPad + Apple Pencil で毎日使う手書きノートを、Web 技術
 ├── index.html, src/     アプリ本体(TypeScript + Vite、フレームワークなし)
 ├── public/              manifest、アイコン(Service Worker はビルド時に生成)
 ├── tests/               Vitest の単体テスト
-├── tools/               アイコン生成、線の計測(wobble.py)、Mac での線の欠けの検査(cg-stroke-check)、lab への実験の送信(lab.mjs)
+├── tools/               アイコン生成、線の計測(wobble.py)、Mac での線の欠けの検査(cg-stroke-check)、バックアップ先の repo で動いた線を数える(moved-stroke-check.mjs)、lab への実験の送信(lab.mjs)
 ├── experiments/         lab(iPad 上の実験機)に送る実験スクリプト
 ├── spike/               本体に入る前の実験コード(書き味テストなど)。参照用に残す
 ├── raw/                 一次資料(不変)。nishio の発言、実機での計測結果、外部記事のクリップ
