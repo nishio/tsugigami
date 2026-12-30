@@ -3,7 +3,7 @@ title: iPad の Web アプリでできないこと・怪しいこと
 type: finding
 confidence: 未確認
 created: 2026-10-27
-updated: 2026-11-03
+updated: 2026-12-31
 sources:
   - spike/pencil-ink-test.html
 ---
@@ -21,6 +21,7 @@ sources:
 | 画面の更新頻度 | ProMotion の iPad でも Safari の rAF は 60Hz に制限されることがある | 未計測 |
 | 長押しのルーペ・選択メニュー | `touchstart` の preventDefault と `-webkit-touch-callout: none` で止まる | 実装済み、未確認 |
 | ストレージの自動削除 | 7 日使わないサイトのデータを消すことがある。ホーム画面アプリは対象外とされる | `persist()` の申請とバックアップ |
+| ホーム画面の PWA と Safari のタブの保存領域 | IndexedDB が別々になるとされる。2026-10-28 に、Safari で開いた lab から本体の GitHub の設定が見えなかったことの説明として考えた。実機で切り分けてはいない(その時点で本体が未設定だっただけでも、同じことが起きる) | lab と本体は同じ開き方で使う。開き方が違うと、[lab の設定の引き継ぎ](../decisions/2026-11-07_labの設定を本体のバックアップに引き継ぐ.md)が lab の設定を見つけられない可能性がある(推測)。そのときはノート一覧の「設定する」から入れる |
 | 共有シートでのファイル保存 | `navigator.share({ files })` がホーム画面アプリでも動く | 動かなければ `<a download>` に落ちる |
 | キャンバスのメモリ上限 | iOS は合計のキャンバスメモリに上限がある | タイルキャッシュを 120MB に制限 |
 
