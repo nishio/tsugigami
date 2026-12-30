@@ -321,10 +321,14 @@ describe('自動バックアップの間隔と、手元の保存の失敗', () =
     const reopen = st.reopen.bind(a.store);
     st.reopen = async () => { await reopen(); full(st.db); };
     const s = a.write(200);
+    const real = setTimeout;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let ended = false;
     const run = a.auto.run().then(() => { ended = true; });
-    for (let i = 0; i < 200 && !ended; i++) { await vi.advanceTimersByTimeAsync(200); await new Promise(ok => (globalThis as unknown as { setImmediate: (f: (v: unknown) => void) => void }).setImmediate(ok)); }
+    // 偽の時計を進めるたびに、本物の時間も待つ。送信の途中には本物の時間がかかる処理(保存領域の読み出し、sha の計算)があり、
+    // 回数だけで打ち切ると、ほかのテストと並んで走って遅いときに、送信が終わる前に回数を使い切る(GitHub Actions で落ちた)
+    const until = Date.now() + 3_000;
+    while (!ended && Date.now() < until) { await vi.advanceTimersByTimeAsync(200); await new Promise(ok => real(ok, 1)); }
     vi.useRealTimers();
     expect(ended).toBe(true);
     await run;
