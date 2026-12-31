@@ -87,6 +87,7 @@ nishio のフィードバック(実機の感想、要望、不満)や外部資�
 
 - コマンド: `npm run dev`(開発サーバ)、`npm test`(Vitest)、`npm run build`(型検査 + ビルド)、`npm run e2e`(Playwright)。
 - main へ push すると GitHub Actions が GitHub Pages(https://nishio.github.io/tsugigami/)へ公開する。
+  - AI は、main に入れた後(PR の merge でも、wiki だけの push でも)、公開の実行が通ったこと(`gh run list --branch main`)と、公開先の `version.json` の commit がその commit になったことを見てから報告する。落ちたら理由を読む。2026-12-31 に、PR を入れた直後の公開が単体テストで 3 回落ち、別の push の公開も落ちたまま回し直されなかった。
 - PR を出すと GitHub Actions が `npm test` を回す(`.github/workflows/test.yml`)。型検査とビルド(`npm run build`)、e2e は回さない。手元で通っても GitHub の実行環境でだけ落ちるテストがあった(`wiki/findings/偽の時計を進める回数で打ち切るテストはGitHubの実行環境で落ちる.md`)ので、AI は PR を出したら、このチェックの結果を見てから nishio に報告する。
 - **書いたものを失わないことが最優先。** 保存形式を変えるときは移行処理とテストを必ず付ける。IndexedDB のスキーマバージョンを上げずに形を変えない。
   - 守りの全体像は `wiki/concepts/書いたものを守る層.md`。保存の失敗を黙って捨てない(Store の列は成功するまで再試行する)。
